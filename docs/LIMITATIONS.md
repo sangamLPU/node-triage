@@ -1,0 +1,35 @@
+# Compatibility and limitations
+
+## Compatibility status
+
+Node Triage targets Ubuntu and Debian with Python 3.11 or later. Linux-specific checks depend on the host's kernel, filesystem, utilities, and permissions. The CI configuration covers Ubuntu 24.04, Debian 12, and Debian 13. See [Testing](TESTING.md) for the scope of the checks.
+
+## Functional limits in 0.3.0
+
+- `troubleshoot` offers only website/application unavailable, service crash/restart and storage scenarios. It is an incident evidence organizer, not a general root-cause engine.
+- Website checks inspect one user-selected systemd unit and port. The optional HTTP probe sends one `HEAD /` request to IPv4 loopback, reads no response body, and does not check TLS, application routes, DNS, firewall policy or public reachability. A redirect or HTTP response is not proof that the website works for customers.
+- `service-crash` reads one selected unit's bounded timestamped journal records, selected kernel OOM/pressure indicators, restart counters when available and a current resource snapshot. Restart counters lack a timestamp window; a timeline correlation is not causal evidence. Permissions and journal retention can hide events.
+- The storage workflow reads filesystem counters and bounded mount metadata only. It does not recursively search customer data, identify large files/process owners or prove that a full filesystem caused a particular write error. Optional service-event evidence is not causal evidence.
+- Optional `--validate-config` is available only for built-in Nginx, Apache or SSH syntax validators. The command output is discarded. It is read-only by intent, but run it only when needed and review tool behavior on the target distribution.
+- Custom systemd unit names are queried only when explicitly selected and are redacted in support reports unless they match a common service label. A generic label may reduce support usefulness; include the exact service name manually only if you choose to after reviewing the export.
+
+- Resource readings are a point-in-time sample. Memory pressure rules use Linux PSI when available; high memory or swap use alone does not prove active workload pressure. High swap use is only a corroborating signal when available memory is also low.
+- Storage checks inspect `/` plus up to 16 additional local filesystems reported by psutil. Mount paths are not exported. Remote, unsupported, symlinked, inaccessible and excess mounts are skipped or marked incomplete. The tool does not find large directories or identify which process owns space.
+- Space/inode calculations use `statvfs` counters and user-available capacity, including reserved resources. Compare figures to `df -h`/`df -i` on the target filesystem; behavior still needs Linux validation.
+- Route checks inspect `/proc/net/route` and `/proc/net/ipv6_route` for active default routes. They do not evaluate policy routing, custom network namespaces, VPN-specific routing or provider routing.
+- Resolver checks validate the syntax/count of nameservers in `/etc/resolv.conf`; they do not test reachability unless the user explicitly requests one hostname. systemd-resolved and other resolver-manager behavior varies. A timed-out DNS worker cannot be safely cancelled and may finish in the background.
+- Optional external checks contact only the explicitly supplied destination: DNS has a three-second wall-clock bound and TCP a two-second bound. There is no scan or public DNS/TLS assessment.
+- Local listener inventory may be incomplete without permission. Common ports are selected by default; `network --listen-port` adds explicitly requested local ports. Multiple socket entries are not treated as a conflict.
+- Service checks use systemd and fixed common service candidates, with optional explicitly selected custom units. They distinguish missing units, inactive/failed/masked/restricted and unknown state when systemd output provides that evidence. Non-systemd service managers, container internals, custom installation paths and all aliases/templates are not comprehensively covered.
+- Configuration validators for Nginx, Apache and SSH run only with `services --validate-config`. They are read-only by intent, but command behavior and permission requirements still need Linux validation. Default diagnostics do not run them.
+- SSH indicators use `sshd -T` effective configuration. `--ssh-*` context options are required together to evaluate connection-specific `Match` rules; without them, values represent sshd's default test context and may not describe a particular user connection. UFW is the only firewall tool queried.
+- The optional APT simulation is not a security-update audit, does not refresh metadata and disables package-manager locking. Do not run it while another package operation is active; non-root visibility may be incomplete.
+- Incident analysis reads bounded journal metadata for one selected systemd unit and kernel journal within a 1-minute to 24-hour window. It discards raw messages, classifies only known phrases, requires real timestamps, and reports correlations/hypotheses rather than causes. Permissions, journal retention or malformed records can make the timeline incomplete. No live service is stopped to test it.
+- General reports use schema version 2.0; scenario reports use schema version 1.0. Both use explicit metric allowlists, summary-only evidence and common-pattern redaction. Known credential token shapes and PEM private-key blocks in customer-entered descriptions are redacted. This is not a universal DLP scanner; inspect the complete report before sharing it. Reports remain local and are never uploaded.
+- Report files refuse to overwrite an existing path and request mode `0600` on POSIX. Windows ACL behavior and every filesystem's permission semantics are not certified.
+- `--strict-exit-codes` is opt-in: `0` means no findings and no warning/incomplete check, `1` means at least one finding or failed check, and `3` means no finding but one or more warning/unknown/skipped checks. Without the option, existing command success behavior is preserved. Invocation errors use the CLI's normal error code.
+- There is no auto-remediation, trend history, broad log correlation, backup verification, web dashboard, telemetry, automatic upload or hosting provider API integration.
+
+## Safe operating boundary
+
+Run as an ordinary user. Missing permissions should remain visible as incomplete results; do not use `sudo` just to make checks pass. Do not induce disk exhaustion, stop services, break networking or change SSH/firewall state on a production VPS. Use mocks or disposable Linux containers/VMs for failure scenarios.
